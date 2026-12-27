@@ -1,1 +1,154 @@
 # bb-pipeline
+
+A reusable bug bounty hunting pipeline: a fixed `RECON -> HUNT -> REPORT ->
+VALIDATE` order, a scope gate that every automated send runs through, model
+tiers that route cheap bulk work away from the reasoning model automatically,
+and a skill library that gets picked per target instead of loaded wholesale.
+
+The orchestrator is `skills/bb-dispatch/SKILL.md`. Runtime is opencode,
+entry point is `/start` inside a program folder. See that file for the full
+pipeline contract — this README only covers getting it installed.
+
+## Setup
+
+### 1. Get this repo
+
+```bash
+git clone https://github.com/that1mfyanis/bb-pipeline.git ~/Documents/bb-pipeline
+```
+
+Set `BB_PIPELINE_ROOT` so `/start` and every skill in here can find the rest
+of the repo regardless of where you cloned it (add this to your shell rc):
+
+```bash
+export BB_PIPELINE_ROOT="$HOME/Documents/bb-pipeline"
+```
+
+### 2. Install the skills
+
+All skills this pipeline uses live in `skills/` in this repo, already
+filtered down from the full `~/.config/opencode/skills` library to the ones
+`bb-dispatch` actually routes to. opencode only reads skills from
+`~/.config/opencode/skills`, so symlink them in:
+
+```bash
+mkdir -p ~/.config/opencode/skills
+for d in "$BB_PIPELINE_ROOT"/skills/*/; do
+  name="$(basename "$d")"
+  ln -sfn "$BB_PIPELINE_ROOT/skills/$name" "$HOME/.config/opencode/skills/$name"
+done
+```
+
+If you're also using T3 Code / Claude Code, `bb-dispatch` is additionally
+reachable as a project skill via `.claude/skills/bb-dispatch/SKILL.md`
+(already a symlink into `skills/bb-dispatch/` in this repo — nothing to do).
+
+### 3. Install the `/start` command
+
+opencode only reads commands from `~/.config/opencode/commands/` (plural;
+the singular `command/` is legacy and ignored):
+
+```bash
+mkdir -p ~/.config/opencode/commands
+ln -sfn "$BB_PIPELINE_ROOT/commands/start.md" "$HOME/.config/opencode/commands/start.md"
+```
+
+Usage, from inside a program folder (see `skills/bb-dispatch/SKILL.md` §0 for
+the required `OVERVIEW.md` / scope export / Burp config layout):
+
+```bash
+cd ~/BugBounty/programs/<ProgramName>
+opencode
+# then inside opencode:
+/start
+```
+
+### 4. Install Caido
+
+Caido is the default execution backend (`mcp__caido__*` tools) — Replay,
+Automate, batch sends, race pipelines, OOB, WebSockets, HTTPQL history search.
+
+Download the desktop app for your platform from **https://caido.io/download**
+(or `https://github.com/caido/caido/releases` for a specific build), install
+it, and launch it once so it has a project and is listening locally.
+
+### 5. Install caido-mcp-server
+
+This is what actually exposes Caido to an agent. Repo:
+**https://github.com/c0tton-fluff/caido-mcp-server** — requires Caido 0.57+
+(0.59+ for race pipelines/WS replay, 0.60+ for native OOB callbacks).
+
+Easiest path — the install script:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/c0tton-fluff/caido-mcp-server/main/install.sh | bash
+```
+
+Or with a Go toolchain (1.25+) already installed:
+
+```bash
+go install github.com/c0tton-fluff/caido-mcp-server/v4/cmd/caido-mcp-server@latest
+```
+
+Or a prebuilt binary from the repo's **Releases** page (macOS/Linux/Windows,
+amd64/arm64) — put it on your `PATH`.
+
+**Get an access token** (expires ~7 days; refresh by repeating this): in
+Caido's own UI, open devtools (`Ctrl+Shift+I`) and in the Console run:
+
+```js
+JSON.parse(localStorage.CAIDO_AUTHENTICATION).accessToken
+```
+
+(Alternative to a manual token: `CAIDO_URL=http://127.0.0.1:8080 caido-mcp-server login`
+opens a browser OAuth flow and saves/refreshes the token itself under
+`~/.caido-mcp/tokens/` — no copy-pasting needed. `CAIDO_URL` must match
+exactly however you reach Caido — `localhost` and `127.0.0.1` are cached as
+different credentials.)
+
+**Wire it into opencode** (`~/.config/opencode/opencode.json`):
+
+```json
+{
+  "mcp": {
+    "caido": {
+      "type": "local",
+      "command": ["caido-mcp-server", "serve"],
+      "enabled": true,
+      "environment": {
+        "CAIDO_URL": "http://127.0.0.1:8080",
+        "CAIDO_ACCESS_TOKEN": "<your-access-token>"
+      }
+    }
+  }
+}
+```
+
+Use whatever host:port Caido's API is actually reachable on — check Caido's
+own settings, or the port whatever launches it (e.g. `caido-cli --listen`)
+was given, if it's not the default 8080.
+
+For a read-only connection (`--read-only`) or scope-enforced connection
+(`--enforce-scope`), add the flag to `args`. Note this pipeline's own scope
+gate (`lib/scope_gate.py`) does **not** depend on these flags — it enforces
+scope itself regardless of how the MCP server is started.
+
+For T3 Code / Claude Code, register the same server with
+`t3_mcp_server_update` (or your client's MCP config) pointed at the same
+`caido-mcp-server serve` command and env.
+
+### 6. (Optional) Burp MCP, alongside Caido
+
+If you also want Burp's Scanner/extensions available (`bb-dispatch` routes to
+Burp specifically for those — see `config/fingerprint.yaml` and Stage 2 §4.5
+of the skill), run Burp with its MCP extension loaded so it's listening
+(commonly `http://127.0.0.1:9876/mcp` — check the extension's own settings
+for its actual port), then add it as a second `mcp` entry the same way, in
+whichever client you're driving the pipeline from.
+
+---
+
+That's the full setup. Everything else — the stage order, the scope-gate
+algorithm, the model routing, the fingerprint signal map, the report/validate
+checklists — is documented in `skills/bb-dispatch/SKILL.md` and the
+`config/`/`schema/`/`lib/` files it reads.
