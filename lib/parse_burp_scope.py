@@ -12,6 +12,17 @@ has them gated. D-5 in commands/start.md treats that specific case as FATAL
 and halts for human reconciliation — this script only extracts the data,
 it doesn't make that call itself.
 
+This is the FALLBACK path, used only when Burp MCP isn't reachable. When it
+is, prefer calling `output_project_options` over Burp MCP live and reading
+`project_options.target.scope.{include,exclude}` directly — confirmed, live,
+against a running Burp instance (serverInfo: {name: burp-suite, version:
+1.1.2}) on 2026-12-28, that this is exactly the path this script's first
+candidate tuple already matches. See config/backends.yaml `burp.scope_source`.
+The per-item shape of include/exclude entries was NOT confirmed that way
+(both arrays were empty on the instance tested) — this parser stays tolerant
+of both the classic {enabled, protocol, host, port, file} object shape and a
+plain string/regex entry, rather than assuming one.
+
 Burp config file naming is NOT an existing convention in this user's program
 folders at time of writing — `burp*.json` / `*.burp` is this pipeline's
 proposed convention, established here. A missing burp config degrades to

@@ -135,6 +135,13 @@ Do not re-run these checks yourself — read the output and act on it directly:
 2. A `WARN` (missing Burp config, one backend down) means **degrade and
    continue**, but state the degradation explicitly so it lands in
    `.bb/state.json`'s `degradations[]` once bootstrap finishes.
+2a. If D-8 shows Burp MCP reachable, **call `output_project_options` over
+   Burp MCP yourself and extract `project_options.target.scope.{include,exclude}`
+   for the D-5 cross-check** instead of relying only on `lib/parse_burp_scope.py`
+   against a static `burp*.json` export in the folder — the live read reflects
+   Burp's actual current scope, not a point-in-time file (see
+   `config/backends.yaml` `burp.scope_source`). Use the static-file parser only
+   when Burp isn't reachable.
 3. If D-7 found a prior state file, **ask the user** resume vs. restart before
    touching anything else — a restart re-sends recon traffic at a live target.
 4. Otherwise: write `.bb/scope.lock` and `.bb/state.json` from the parsed

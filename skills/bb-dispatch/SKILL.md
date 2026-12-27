@@ -29,6 +29,7 @@ agent is executing it.
 ```
 $BB_PIPELINE_ROOT                     # this repo — set once, see README.md Setup
   config/models.yaml                  # model tier map + automatic routing rules
+  config/backends.yaml                # Caido vs Burp: real tool names, confirmed-live capabilities
   config/fingerprint.yaml             # HUNT-stage signal -> skill map
   config/evidence.yaml                # evidence manifest requirements per class
   config/report_fields.yaml           # REPORT-stage field mapping per platform
@@ -78,7 +79,7 @@ short version:
 | D-3 | `OVERVIEW.md` and a scope export are present | missing either -> **FATAL**, halt |
 | D-3 | Burp config present | missing -> **WARN**, degrade to CSV-only scope |
 | D-4 | Scope parses to a non-empty allowlist (`lib/parse_scope_csv.py`) | empty/garbled -> **FATAL**, never proceed on an empty allowlist |
-| D-5 | Burp scope vs. CSV allowlist delta (`lib/parse_burp_scope.py`) | Burp **broader** -> **FATAL**, requires human reconciliation (Burp would proxy you out-of-scope while you believe you're gated). Burp **narrower** -> WARN, use the intersection. |
+| D-5 | Burp scope vs. CSV allowlist delta — **prefer a live `output_project_options` call over Burp MCP** (`project_options.target.scope`, see `config/backends.yaml`) when Burp is reachable (D-8); fall back to `lib/parse_burp_scope.py` against a static `burp*.json` export only when Burp isn't running | Burp **broader** -> **FATAL**, requires human reconciliation (Burp would proxy you out-of-scope while you believe you're gated). Burp **narrower** -> WARN, use the intersection. |
 | D-6 | `creds.txt` present | present -> provisional greybox, D12 auth preflight still required before any authed test; absent -> blackbox |
 | D-7 | Prior `.bb/state.json` | ASK {resume, restart} — **never silently restart**, a restart re-sends recon traffic at a live target |
 | D-8 | Caido (`127.0.0.1:4567` or your configured port) / Burp (`127.0.0.1:9876/mcp`) reachable | one down -> WARN, degrade; both down -> **EXIT**, nothing to proxy through |
@@ -217,25 +218,36 @@ Never fan out authenticated tests before this passes.
 
 ### 4.5 Execution backend
 
-- **Default: Caido MCP.** `caido_send_request` / `caido_edit_request` for
-  manual probing, `caido_batch_send` for sweeps, `caido_race_pipeline` /
-  `caido_race_window_send` for race-condition classes, `caido_oob_session` ->
-  `caido_oob_wait` for blind SSRF/injection confirmation, `caido_run_workflow`
-  for anything scripted/repeatable, `caido_ws_connect/send/read` for
-  WebSockets, `caido_list_requests` (HTTPQL) for history search, `caido_is_in_scope`
-  as a second opinion alongside `lib/scope_gate.py`, `caido_create_finding` to
-  log confirmed candidates.
-- **Burp MCP, specifically for:** starting/reading a Scanner pass, or anything
-  needing an installed Burp extension (JWT editor, Turbo Intruder, Autorize-
-  style authz diffing) that Caido doesn't replicate. If `http://127.0.0.1:9876/mcp`
-  isn't reachable, say so — never silently fall back to Caido for a
-  Burp-specific job.
+Full tool list and the reasoning behind this routing: `config/backends.yaml`
+— read it rather than re-deriving this from memory, since Burp's own MCP
+surface was confirmed live and turned out **not** to be what an earlier draft
+of this pipeline assumed.
+
+- **Default: Caido MCP** (`mcp__caido__*`) for everything automatable — manual
+  probing, sweeps, race pipelines, blind OOB confirmation, scripted/repeatable
+  workflows, WebSockets, HTTPQL history search, scope seeding, finding log.
+- **Burp MCP** (`mcp__burp__*`), confirmed-live tool surface: raw
+  `send_http1_request` / `send_http2_request`, **staging** a crafted request
+  into Repeater/Intruder for a human to fire (`create_repeater_tab(_http2)`,
+  `send_to_intruder`), passive proxy/WebSocket/Organizer history reads, and
+  direct read/write of Burp's own project scope (`output_project_options` /
+  `set_project_options`). **There is no Scanner-launch tool and no
+  extension-specific tool (JWT editor / Turbo Intruder / Autorize) over
+  MCP** — don't route a job to Burp expecting one to exist. Reach for Burp
+  specifically for: HTTP/1.1-vs-HTTP/2 differential testing
+  (`hunt-http-smuggling`, `hunt-cache-poison`) where its explicit
+  protocol-version split is the more direct tool, and for staging a
+  borderline-risky send into Repeater instead of sending it directly — the
+  human clicking Send in Burp's own UI is a *stronger* G2 than "agent sends,
+  human pre-approved." If `http://127.0.0.1:9876/mcp` isn't reachable, say
+  so — never silently fall back to Caido for a Burp-specific job.
 - **Every send through either backend runs `lib/scope_gate.py` first.**
   Blocked = refused + logged to `.bb/sends.log`, not skipped quietly.
 - **G2:** a live/active send (replay against production, a batch sweep, a
-  race window) is a human-approval checkpoint — surface exactly what's about
-  to be sent and wait for a go-ahead before it leaves the proxy. This is not
-  an autonomous fire-and-continue loop.
+  race window, or a Burp Repeater/Intruder staged request) is a
+  human-approval checkpoint — surface exactly what's about to be sent and
+  wait for a go-ahead (or, on Burp, for the human to actually send it) before
+  it leaves the proxy. This is not an autonomous fire-and-continue loop.
 - Honor `scope.lock.rules_of_engagement.max_rps` / `automated_scanning` on
   every sweep — a program's rate limit is part of its scope, not a suggestion.
 

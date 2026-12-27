@@ -139,12 +139,38 @@ For T3 Code / Claude Code, register the same server with
 
 ### 6. (Optional) Burp MCP, alongside Caido
 
-If you also want Burp's Scanner/extensions available (`bb-dispatch` routes to
-Burp specifically for those — see `config/fingerprint.yaml` and Stage 2 §4.5
-of the skill), run Burp with its MCP extension loaded so it's listening
-(commonly `http://127.0.0.1:9876/mcp` — check the extension's own settings
-for its actual port), then add it as a second `mcp` entry the same way, in
-whichever client you're driving the pipeline from.
+Recent Burp Suite versions ship their own MCP server (confirmed on this
+setup: it identifies itself as `{name: "burp-suite", version: "1.1.2"}` over
+MCP, listening at `http://127.0.0.1:9876/mcp` the moment Burp itself is
+running — no extension install, no separate binary to fetch, unlike Caido's
+step 5). Check your own Burp version's settings for the toggle/port if it
+isn't already listening.
+
+**Its real tool surface is raw request sending, Repeater/Intruder *staging*
+for a human to drive, passive history reads, and direct read/write of Burp's
+own project scope — it does *not* expose Scanner or any installed extension
+over MCP.** See `config/backends.yaml` for the confirmed tool list and why
+`bb-dispatch` routes specific jobs to it anyway (HTTP/1-vs-HTTP/2 differential
+testing, and staging a risky send for a human to fire themselves in Burp's
+own UI).
+
+Add it as a second `mcp` entry, in whichever client you're driving the
+pipeline from:
+
+```json
+{
+  "mcp": {
+    "burp": {
+      "type": "remote",
+      "url": "http://127.0.0.1:9876/mcp",
+      "oauth": false
+    }
+  }
+}
+```
+
+For T3 Code / Claude Code, register it the same way with
+`t3_mcp_server_update` (`{"url": "http://127.0.0.1:9876/mcp"}`).
 
 ---
 
