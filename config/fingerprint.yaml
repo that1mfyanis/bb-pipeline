@@ -1,0 +1,135 @@
+# bb-pipeline — HUNT-stage fingerprint: signal -> skill routing
+#
+# Read by: skills/bb-dispatch/SKILL.md, Stage 2 (HUNT)
+# All skill names resolve to skills/<name>/SKILL.md inside this repo.
+
+baseline:
+  purpose: >
+    No path is "found" until its response differs from this host's own soft-404
+    control on BODY, not status code alone. Derive fresh per host, per path depth
+    — frameworks differ in catch-all behavior by depth. Never reuse one host's
+    control for another host.
+  control_probes: ["/zzz-nope-12345", "/qqq-other-98765"]
+  record: {status: int, byte_length: int, body_sha1: str}
+  cdn_edge_tell: >
+    A body like "Access Denied" / "Unsupported Request" / a bare CDN error page
+    means the edge answered, not the origin — discard as edge_behavior, not a
+    soft-404 and not a real path either.
+
+pull:
+  method: "curl -sSL -m 12 -D - -o body \"https://$HOST\""
+  must_follow_redirects: true   # IdP/CDN markers hide behind 30x
+  read: [headers, body]         # framework/IdP markers live in HTML, not just Server:
+
+# ───────────────────────── signal -> {hunt skills, bb class ref} ─────────────────────────
+signal_map:
+  "okta.com|auth0.com":
+    hunt: [hunt-oauth, hunt-saml, hunt-mfa-bypass]
+    ref: bb-authz
+  "login.microsoftonline.com|outlook|sts":
+    hunt: [hunt-oauth, hunt-saml]
+    ref: bb-authz
+  "__NEXT_DATA__|/_next/|buildId":
+    hunt: [hunt-nextjs]
+    ref: bb-web
+  "X-Powered-By:Express":
+    hunt: [hunt-nodejs]
+    ref: bb-injection
+  "laravel_session|Ignition|Telescope":
+    hunt: [hunt-laravel]
+    ref: bb-injection
+  "X-Application-Context|Whitelabel|/actuator":
+    hunt: [hunt-springboot]
+    ref: bb-cloud
+  "VIEWSTATE|rO0A":
+    hunt: [hunt-deserialization, hunt-aspnet]
+    ref: bb-injection
+  "/graphql":
+    hunt: [hunt-graphql]
+    ref: bb-api
+  "application/grpc|:50051":
+    hunt: [hunt-grpc]
+    ref: bb-api
+  "socket.io|ws://":
+    hunt: [hunt-websocket]
+    ref: bb-api
+  "amazonaws|azure|googleapis (header/origin)":
+    hunt: [hunt-cloud-misconfig, cloud-iam-deep]
+    ref: bb-cloud
+  "amazonaws|azure|googleapis AS A LEAKED KEY in a JS bundle or APK":
+    escalate: tier1
+    flag: live_credential_lead   # highest priority — treat as an active lead, not a signal to queue
+    ref: bb-cloud
+  "MongoDB|mongoose|CouchDB|Redis":
+    hunt: [hunt-nosqli]
+    ref: bb-injection
+  "?page=|?file=|?path=":
+    hunt: [hunt-lfi]
+    ref: bb-injection
+  "Access-Control-Allow-Origin header":
+    hunt: [hunt-cors]
+    ref: bb-web
+  "?redirect=|?next=|?return=|?url=":
+    hunt: [hunt-open-redirect]
+    ref: bb-web
+  "/forgot-password|/reset":
+    hunt: [hunt-forgot-password, hunt-host-header]
+    ref: bb-authz
+  "OTP|/verify|/2fa|no rate limit observed":
+    hunt: [hunt-brute-force, hunt-mfa-bypass]
+    ref: bb-logic
+  "Set-Cookie session|PHPSESSID":
+    hunt: [hunt-session]
+    ref: bb-authz
+  "swagger|/v3/api-docs|openapi":
+    hunt: [hunt-api-misconfig, hunt-shadow-api]
+    ref: bb-api
+  ".js.map":
+    hunt: [hunt-source-leak, hunt-spa-api]
+    ref: bb-api
+  "/v1/chat/completions|/v1/models|chatbot UI":
+    hunt: [hunt-llm-ai, hunt-rag-vector]
+    ref: bb-ai
+  "X-Forwarded-Host echoed|CDN present":
+    hunt: [hunt-cache-poison, hunt-http-smuggling]
+    ref: bb-web
+
+# ───────────────────────── always on, no signal required ─────────────────────────
+# Every web target has this surface. Loaded regardless of fingerprint result.
+always_on:
+  refs: [bb-authz, bb-web, bb-logic]
+  hunt: [hunt-idor, hunt-auth-bypass, hunt-ato, hunt-business-logic, hunt-csrf]
+  arsenal: security-arsenal
+
+# bb-* reference skills, fronting their hunt-* family (used by Stage 2 to decide which
+# bb-* "method" skill to read alongside a matched hunt-* class skill):
+class_ref_pairing:
+  bb-authz:     [hunt-idor, hunt-auth-bypass, hunt-ato, hunt-jwt-crypto, hunt-oauth, hunt-saml, hunt-mfa-bypass, hunt-session, hunt-forgot-password, hunt-host-header]
+  bb-web:       [hunt-xss, hunt-dom, hunt-cors, hunt-open-redirect, hunt-csrf, hunt-file-upload, hunt-http-smuggling, hunt-cache-poison, hunt-nextjs]
+  bb-api:       [hunt-graphql, hunt-api-misconfig, hunt-shadow-api, hunt-spa-api, hunt-websocket, hunt-grpc, hunt-source-leak]
+  bb-injection: [hunt-sqli, hunt-nosqli, hunt-rce, hunt-ssti, hunt-lfi, hunt-xxe, hunt-deserialization, hunt-ldap, hunt-nodejs, hunt-laravel, hunt-aspnet]
+  bb-cloud:     [hunt-ssrf, hunt-cloud-misconfig, hunt-k8s, hunt-springboot, cloud-iam-deep]
+  bb-logic:     [hunt-business-logic, hunt-race-condition, hunt-brute-force, hunt-captcha-bypass, hunt-mfa-bypass]
+  bb-ai:        [hunt-llm-ai, hunt-rag-vector]
+
+# ───────────────────────── tiering + load budget ─────────────────────────
+tiers:
+  1_auth_identity: [hunt-oauth, hunt-saml, hunt-mfa-bypass]
+  2_cloud_credential: [cloud-iam-deep, hunt-cloud-misconfig]
+  3_app_framework: [hunt-nextjs, hunt-nodejs, hunt-laravel, hunt-springboot, hunt-aspnet]
+  4_api_surface: [hunt-graphql, hunt-api-misconfig, hunt-shadow-api, hunt-spa-api]
+  5_protocol_class: ["(everything else matched above)"]
+
+load_budget:
+  cap: 8                   # hunt-* skills per host; beyond this, list the rest as deferred, never drop silently
+  exempt: bb-*              # the thin class-reference skills (max 7) never count against the cap
+
+dedup_rules:
+  cdn_banner_alone: "NOT a platform match — note for cache-poison/smuggling only, don't spend a tier slot on it"
+  framework_plus_generic_class_same_host: "load the framework (tier 3) skill first"
+  per_host_attribution: "record which host produced which signal; a match on host B doesn't imply host A's stack"
+
+conditional_asset_class:
+  android_in_scope: apk-redteam-pipeline
+  ios_in_scope: ios-redteam-pipeline
+  github_org_in_scope: supply-chain-attack-recon

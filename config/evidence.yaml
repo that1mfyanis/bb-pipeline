@@ -1,0 +1,36 @@
+# bb-pipeline — evidence manifest requirements, per finding class
+#
+# Read by: skills/bb-dispatch/SKILL.md Stage 2 exit gate ("candidate not ready
+# for Stage 3 without this"), and bb-verify / evidence-hygiene.
+
+universal:
+  - req.txt
+  - res.txt
+  - notes.md
+  - scope_proof.txt   # the exact scope.lock entry that makes this asset in-scope
+
+by_class:
+  idor: [req_victim.txt, res_victim.txt, req_attacker.txt, res_attacker.txt, two_account_proof.md]
+  xss_stored: [payload.txt, screen.png, cross_user_proof.md]       # cross-user, never self-XSS
+  xss_reflected: [payload.txt, screen.png, url.txt]
+  ssrf: [oob_log.txt, internal_response.txt]                       # DNS-interaction-only is NOT reportable alone
+  sqli: [payload.txt, extracted_data.txt, timing.txt]
+  rce: [command_output.txt, screen.png]
+  race_condition: [race_window.json, n_requests.txt, state_delta.md]
+  auth_bypass: [wellformed_body_control.txt]                       # rules out the layer-ordering trap (see validate_checklist.yaml)
+  cors: [credentialed_exfil_poc.html]
+  open_redirect: [chain_proof.md]                                  # standalone open-redirect is not valid; needs the chain
+  cache_poison: [poisoned_response.txt, victim_fetch.txt]
+  oauth: [code_theft_proof.txt, redirect_uri_test.txt]
+
+blind_classes_rule: >
+  Any timing/OOB-only class needs timing.txt with n >= 20 interleaved samples
+  (attack path vs. control path, alternated). A single-shot timing delta is a
+  tool/network artifact, not an oracle — do not promote it to a candidate.
+
+redaction:
+  skill: evidence-hygiene
+  rules:
+    - cookies and session tokens masked in every artifact before it's attached anywhere
+    - PII black-barred in screenshots/videos
+    - credentials never appear in any evidence file, even redacted-looking ones

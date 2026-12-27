@@ -1,0 +1,57 @@
+# bb-pipeline — Stage 4 (VALIDATE) strict post-draft gate
+#
+# Read by: skills/bb-dispatch/SKILL.md Stage 4. Runs AFTER report drafting,
+# deliberately overriding triage-validation's own stated before-report order —
+# see Stage 4 in the skill for why.
+
+seven_question_gate:
+  Q1: {q: "Is there a real, step-by-step attack I could run right now?", fail: KILL, note: "must be answerable as an actual HTTP request, not a hypothetical"}
+  Q2: {q: "Is the impact on the program's accepted-impact list?", fail: KILL, source: OVERVIEW.md}
+  Q3: {q: "Is the root cause in an in-scope asset?", fail: KILL}
+  Q4: {q: "Is the claimed privilege realistically attainable?", fail: KILL, note: "\"admin can do X\" is never sufficient on its own"}
+  Q5: {q: "Is this already known or intended behavior?", fail: KILL}
+  Q6: {q: "Is the impact beyond merely \"technically possible\"?", fail: DOWNGRADE, note: "fails here, not killed — rewrite severity down"}
+  Q7: {q: "Is this a known-invalid class for this program?", fail: KILL}
+
+four_presubmission_gates:
+  - reality_check
+  - impact_validation
+  - dedup_check
+  - report_quality
+
+special_traps:
+  layer_ordering: "A malformed-body 400 is not an auth bypass. Retest with a well-formed {} body before claiming the bypass."
+  soft404: "A body-identical 200 across unrelated paths is not a finding — see config/fingerprint.yaml baseline."
+  marker_collision: "Your canary string matched a CSS class name or existing template text, not your injection point. Confirm the marker is actually reflected from your input."
+  single_sample_timing: "One timing outlier is not an oracle. Require n >= 20 interleaved samples (see config/evidence.yaml blind_classes_rule)."
+
+pre_severity_gate:
+  applies_to: "any Critical or High severity claim"
+  checks:
+    - full chain validated end to end, not just the entry primitive
+    - can state attacker gain in one plain sentence
+    - reproduced at least twice, not a one-off
+    - no gating precondition left unaddressed (auth required? rate-limited? needs physical access?)
+    - the program's own scope/bounty table doesn't cap this asset below the claimed severity
+
+multi_tool_reproduction_bar:
+  applies_to: "any Critical or High severity claim"
+  requirement: "reproduce with 2 independent stacks (e.g. curl AND python/requests, or curl AND Caido replay) — consistent result across both before claiming it; inconsistent result = KILL::tool_artifact"
+
+verdict_values: [READY_TO_SUBMIT, NEEDS_FIXES, DO_NOT_SUBMIT]
+
+output_contract: >
+  Output ONLY: "VERDICT: <value>" followed by Critical / Major / Minor / What's good
+  sections, each item as "[issue] -> [fix]". Never silently rewrite the draft —
+  flag it and hand it back. This is a strict senior-triager posture (modeled on
+  ywh-triage's verdict format), not an editing pass.
+
+transitions:
+  READY_TO_SUBMIT: "-> G4 human submit"
+  NEEDS_FIXES: "-> back to Stage 3 (REPORT), patch, then re-run Stage 4 on the patched draft — no self-certifying a fix without a second pass"
+  DO_NOT_SUBMIT:
+    scope_or_rules_violation: "KILL::finding, permanent"
+    never_submit_class: "KILL::finding, permanent"
+    chain_required_but_missing: "-> back to Stage 2 (HUNT) to build the chain"
+    insufficient_proof: "-> back to Stage 2 (HUNT) to gather evidence — never bypass this gate instead"
+    severity_overclaim: "-> back to Stage 3 (REPORT) to downgrade and re-draft"

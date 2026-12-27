@@ -1,0 +1,50 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bb-pipeline/state.schema.json",
+  "title": "bb-pipeline per-engagement state",
+  "description": "Written to <program>/.bb/state.json. Read at bootstrap D-7 to offer resume instead of a silent restart (a restart re-sends recon traffic at a live target).",
+  "type": "object",
+  "required": ["schema_version", "program", "stage", "updated_at"],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "program": { "type": "string" },
+    "stage": { "enum": ["bootstrap", "recon", "hunt", "handoff", "report", "validate", "post_submit"] },
+    "route": { "enum": ["wide", "deep"] },
+    "auth_mode": { "enum": ["blackbox", "greybox"] },
+    "degradations": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "e.g. 'burp_config absent', 'subfinder missing' — named, never silent"
+    },
+    "loaded_skills": {
+      "type": "object",
+      "properties": {
+        "active": { "type": "array", "items": { "type": "string" } },
+        "deferred": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "asset_classes": {
+      "type": "array",
+      "items": { "enum": ["web", "android", "ios", "source", "network"] }
+    },
+    "counters": {
+      "type": "object",
+      "properties": {
+        "sends": { "type": "integer" },
+        "blocked_sends": { "type": "integer" },
+        "candidates": { "type": "integer" },
+        "killed": { "type": "integer" },
+        "submitted": { "type": "integer" }
+      }
+    },
+    "timers": {
+      "type": "object",
+      "properties": {
+        "host_started_at": { "type": ["string", "null"], "format": "date-time" },
+        "endpoint_started_at": { "type": ["string", "null"], "format": "date-time" },
+        "target_started_at": { "type": ["string", "null"], "format": "date-time" }
+      }
+    },
+    "updated_at": { "type": "string", "format": "date-time" }
+  }
+}

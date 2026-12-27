@@ -1,0 +1,47 @@
+# bb-pipeline — Stage 3 (REPORT) field mapping, by destination platform
+#
+# Read by: skills/bb-dispatch/SKILL.md Stage 3. `platform` comes from
+# OVERVIEW.md parsing at bootstrap (D2).
+
+hackerone:
+  skill: bb-hackerone-report-template
+  fields:
+    title:              {formula: "[Bug class] in [endpoint] leading to [impact]"}
+    summary:            {len: "2-3 lines", style: "non-technical, impact-first"}
+    weakness_cwe:       {source: "class -> CWE map"}
+    severity:           {source: bb-severity-rating-cvss, gate: pre_severity_gate, model_tier: reasoning}
+    asset:              {source: "scope.lock matched entry — drives triage routing"}
+    steps_to_reproduce: {source: "evidence/req.txt", style: "copy-paste ready, <=10 steps"}
+    impact:             {formula: bb-impact-statement-writing, forbidden_phrase: "could potentially"}
+    supporting_material: {source: "evidence/", format: "HTTP code-fence + screenshot/video, <=50MB"}
+  nudges:
+    - check Hacktivity for precedent on this bug class before writing severity language
+    - never leak the company name in a public PoC URL on a private program
+    - tag the program's SLA if relevant
+  if_form_changed: "say so explicitly — don't guess a new field shape, ask for the current form"
+
+bugcrowd:
+  skills: [bb-bugcrowd-report-template, bugcrowd-reporting]
+  difference_from_h1: "VRT category drives payout, not CVSS — classify by VRT first, CVSS is secondary context"
+  extra_fields: [vrt_category, severity_request_paragraph]
+
+intigriti:
+  skill: bb-intigriti-report-template
+  difference_from_h1: "CVSS v3.1 required; impact articulation weighted more heavily in triage"
+
+no_platform:
+  skill: bb-email-disclosure-template
+  destination: "security@<domain> or the domain's security.txt contact"
+  subject_formula: "[Vuln class] in [asset] — responsible disclosure"
+
+post_submission:
+  skill: bb-escalation-dispute-templates
+  triggers:
+    accepted_bounty: no action — mark PAID
+    closed_not_applicable_but_real: dispute (program S1 template)
+    severity_downgraded: dispute (severity reconsideration template)
+    duplicate_claimed:
+      if_evidence_predates_dupe: dispute
+      else: accept
+    marked_informative: accept (counts neutral in validity ratio, not negative)
+    stops_reproducing_on_recheck: self-retract — append to retractions[], never silently drop

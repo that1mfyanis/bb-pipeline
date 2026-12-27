@@ -1,0 +1,70 @@
+# bb-pipeline — model tier map and automatic routing
+#
+# Read by: skills/bb-dispatch/SKILL.md (every stage), commands/start.md (bootstrap)
+# Edit this file to change which model handles which job without touching the skill.
+
+tiers:
+  reasoning:
+    primary: claude-opus-4-8
+    cheaper_newer_alt: claude-opus-5-6     # $4/$20 per MTok vs opus-4-8's $5/$25 — swap if cost matters more than the pin
+    sonnet_alt: claude-sonnet-5-6          # there is no sonnet-4.8; 5.6 is the current line
+    purpose: judgment — "is this worth testing", "is this real", "what's the chain"
+    never_auto_downgraded: true
+
+  bulk:
+    primary: opencode/deepseek-v4.1-flash-free
+    purpose: fan-out over volume — triage, classification, repetitive diffing
+    note: real installed slug; confirm with `opencode models` before relying on it
+
+  drafting:
+    primary: claude-haiku-5-5
+    purpose: templated writing (report prose, dispute letters) — not severity claims
+
+# ───────────────────────── per-task routing ─────────────────────────
+# What each concrete task in the pipeline runs on, by default.
+per_task_routing:
+  overview_parsing: bulk
+  scope_normalization: bulk
+  ownership_triage: bulk          # recon-scope-triage over N discovered assets
+  soft404_sweep: bulk
+  fingerprint_classify: bulk
+  skill_selection: reasoning      # which hunt-*/bb-* skills to load is judgment
+  probe_design: reasoning
+  bulk_probe_execution: bulk      # fan-out of a reasoning-designed probe set
+  response_diffing: bulk
+  chain_construction: reasoning   # escalation A->B->C
+  impact_assessment: reasoning    # never downgrade
+  handoff_task_writing: reasoning
+  report_drafting: drafting
+  severity_scoring: reasoning     # a CVSS claim is a judgment call, not a template fill
+  validation: reasoning           # never downgrade
+  dispute_drafting: drafting
+
+# ───────────────────────── delegation mechanism ─────────────────────────
+delegate_shape:
+  tool: delegate_task    # (T3 Code) or a subagent in whatever runtime is driving this skill
+  carries_verbatim_to_every_child:
+    - the authorized host allow-list, as DATA the child must check, not infer
+    - the discovered-host rule: report-only, never probe without re-authorization
+    - the verb deny-list (refund/settle/payout/transfer/adjust/disburse/create/update/
+      delete/rotate/reset/send/initiate/generate/process)
+    - "read-only" spelled out as a list of forbidden verbs, never left as an adjective
+  rationale: >
+    A subagent cannot infer scope from context the way the parent session can.
+    An adjective like "read-only" does not stop a child agent from sending an
+    empty body to a /generate* endpoint on production. Pass the actual rules as
+    data, every time, to every delegate.
+
+# ───────────────────────── automatic switch triggers ─────────────────────────
+switch_triggers:
+  volume:
+    condition: candidates_in_batch > 20
+    action: route that batch to bulk regardless of the stage default
+  flagged:
+    condition: "HTTP 429 | daily cost cap hit | safety refusal mid-task"
+    action: retry only that sub-task on the fallback tier; do not stall the run
+  never_downgrade:
+    - validation
+    - impact_assessment
+    - severity_scoring
+    - any_human_gate_preparation   # G1-G4 prep always stays on reasoning

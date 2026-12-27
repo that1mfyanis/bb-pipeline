@@ -1,0 +1,61 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "bb-pipeline/scope.lock.schema.json",
+  "title": "bb-pipeline scope lock",
+  "description": "Written to <program>/.bb/scope.lock at bootstrap D-4. The single canonical shape the scope gate reads, regardless of whether it was built from a platform CSV export, a platform JSON export, or a Burp config cross-check. Never hand-edit mid-engagement without re-running the gate's integrity check.",
+  "type": "object",
+  "required": ["locked_at", "program", "platform", "allowlist", "exclusions", "rules_of_engagement", "integrity"],
+  "properties": {
+    "locked_at": { "type": "string", "format": "date-time" },
+    "program": { "type": "string" },
+    "platform": { "enum": ["hackerone", "bugcrowd", "intigriti", "none"] },
+    "source_files": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256"],
+        "properties": { "path": { "type": "string" }, "sha256": { "type": "string" } }
+      }
+    },
+    "allowlist": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["pattern", "kind", "asset_type", "bounty_eligible"],
+        "properties": {
+          "pattern": { "type": "string", "description": "'*.example.com' | 'api.example.com' | '1.2.3.0/24' | an app/package id | a repo slug" },
+          "kind": { "enum": ["wildcard", "exact", "cidr", "app_id", "repo"] },
+          "asset_type": { "enum": ["web", "android", "ios", "source", "network", "other"] },
+          "max_severity": { "enum": ["critical", "high", "medium", "low", "none"] },
+          "bounty_eligible": { "type": "boolean" },
+          "instruction": { "type": "string", "description": "free-text note copied from the export, e.g. a path restriction" }
+        }
+      }
+    },
+    "exclusions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["pattern", "kind", "reason", "source"],
+        "properties": {
+          "pattern": { "type": "string" },
+          "kind": { "enum": ["wildcard", "exact", "cidr", "app_id", "repo"] },
+          "reason": { "type": "string" },
+          "source": { "enum": ["csv", "burp", "overview"] }
+        }
+      }
+    },
+    "rules_of_engagement": {
+      "type": "object",
+      "properties": {
+        "dos_prohibited": { "type": "boolean" },
+        "mass_pii_prohibited": { "type": "boolean" },
+        "automated_scanning": { "enum": ["allowed", "rate_limited", "prohibited"] },
+        "test_windows": { "type": ["string", "null"] },
+        "max_rps": { "type": ["integer", "null"] },
+        "safe_harbor": { "type": "boolean" }
+      }
+    },
+    "integrity": { "type": "string", "description": "sha256 of this file's normalized content, excluding this field" }
+  }
+}
