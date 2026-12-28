@@ -40,14 +40,30 @@ for d in "$BB_PIPELINE_ROOT"/skills/*/; do
 done
 ```
 
-**T3 Code needs no symlinking step here.** `bb-dispatch` and `start` are the
-only two skills T3 Code needs registered as actual Skills — both are already
-symlinked into `.claude/skills/` in this repo, so they're live as soon as a
-T3 Code project's working directory is this repo or a program folder you
-opened it from. The other ~85 `hunt-*`/`bb-*` skills are read directly via
+**This does need one symlinking step — correcting an earlier mistake in this
+README.** `.claude/skills/{bb-dispatch,start}/` inside this repo only make
+those two skills visible to a T3 Code project rooted at *this* repo — **not**
+to a brand-new conversation opened elsewhere (e.g. in a program folder),
+which was the actual bug a real run of this pipeline turned up. Claude Code's
+real global, per-user skill location is `~/.claude/skills/<name>/` (confirmed
+via `claude plugin --help`: `init|new` "Scaffold[s] a new plugin at
+`~/.claude/skills/<name>/` (auto-loads next session as `<name>@skills-dir`)")
+— sibling to, not inside, `~/.claude/skills/synced/` (that one is the
+account-sync cache for skills installed from claude.ai; don't hand-edit it).
+Symlink both there:
+
+```bash
+ln -sfn "$BB_PIPELINE_ROOT/skills/bb-dispatch" "$HOME/.claude/skills/bb-dispatch"
+ln -sfn "$BB_PIPELINE_ROOT/skills/start" "$HOME/.claude/skills/start"
+```
+
+This activates on your **next** T3 Code session (not the one you ran this
+in) — open a fresh conversation anywhere and `/start` (or `/bb-dispatch`)
+should now be available regardless of working directory. The other ~85
+`hunt-*`/`bb-*` skills still don't need this — they're read directly via
 their path under `$BB_PIPELINE_ROOT/skills/` whenever `bb-dispatch` says to
-load one — that's by design (see `skills/bb-dispatch/SKILL.md` §0), not a
-missing setup step.
+load one (see `skills/bb-dispatch/SKILL.md` §0), which was always by design,
+not a missing step.
 
 ### 3. Install the `/start` command
 
