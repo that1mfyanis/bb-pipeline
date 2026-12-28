@@ -14,116 +14,17 @@ subagent: false
   is legacy and not read). Copy or symlink it there — see README.md Setup,
   step "Install the /start command".
 
-  Argument safety: opencode's `!`shell`` blocks run OUTSIDE the agent's normal
-  permission flow, and its own docs warn against putting untrusted arguments
-  into one. $ARGUMENTS is therefore validated against a strict slug pattern
-  INSIDE the shell block below, before it is used to build any path, and the
-  block refuses (prints an error marker, builds no path) on a non-match rather
-  than ever interpolating an unvalidated value.
+  This is a thin wrapper around lib/preflight.sh, which holds the actual
+  D-1..D-8 logic. T3 Code's /start (skills/start/SKILL.md) calls the same
+  script via an ordinary Bash tool call — one bootstrap implementation, two
+  entry points. See lib/preflight.sh's own header for the argument-safety
+  note (it applies most to this opencode path, since `!`shell`` blocks run
+  outside the agent's normal permission flow).
 -->
 
 ## Preflight
 
-!`
-set -euo pipefail
-
-# --- resolve BB_PIPELINE_ROOT (this repo) ---------------------------------
-if [ -n "${BB_PIPELINE_ROOT:-}" ] && [ -f "${BB_PIPELINE_ROOT}/skills/bb-dispatch/SKILL.md" ]; then
-  ROOT="$BB_PIPELINE_ROOT"
-else
-  ROOT=""
-  for guess in "$HOME/Documents/bb-pipeline" "$HOME/bb-pipeline"; do
-    if [ -f "$guess/skills/bb-dispatch/SKILL.md" ]; then ROOT="$guess"; break; fi
-  done
-fi
-if [ -z "$ROOT" ]; then
-  echo "FATAL: cannot locate bb-pipeline (set \$BB_PIPELINE_ROOT — see README.md Setup)"
-  exit 0
-fi
-echo "BB_PIPELINE_ROOT resolved: $ROOT"
-
-# --- D-1: invocation mode + slug validation -------------------------------
-ARG="${ARGUMENTS:-}"
-PROGRAMS_ROOT="${BB_PROGRAMS_ROOT:-$HOME/BugBounty/programs}"
-if [ -z "$ARG" ]; then
-  PROGRAM_DIR="$(pwd)"
-  echo "D-1: no_args -> program dir = CWD ($PROGRAM_DIR)"
-elif [[ "$ARG" =~ ^[A-Za-z0-9._-]{1,64}$ ]]; then
-  PROGRAM_DIR="$PROGRAMS_ROOT/$ARG"
-  echo "D-1: with_arg, slug OK -> program dir = $PROGRAM_DIR"
-else
-  echo "D-1: EXIT::invalid_program_name — argument did not match ^[A-Za-z0-9._-]{1,64}\$, refusing to build a path from it"
-  exit 0
-fi
-
-# --- D-2: folder resolves ---------------------------------------------------
-if [ ! -d "$PROGRAM_DIR" ]; then
-  echo "D-2: EXIT::no_program_folder ($PROGRAM_DIR does not exist)"
-  echo "  offer: scaffold OVERVIEW.md + scope stub here, then halt for the human to fill them in"
-  exit 0
-fi
-echo "D-2: OK, $PROGRAM_DIR is a directory"
-
-cd "$PROGRAM_DIR"
-echo
-echo "--- file inventory ---"
-ls -la
-
-# --- D-3: required files -----------------------------------------------------
-echo
-echo "--- D-3: required-file presence ---"
-OVERVIEW_OK=0; SCOPE_FILE=""; BURP_FILE=""
-[ -f OVERVIEW.md ] && OVERVIEW_OK=1 && echo "OVERVIEW.md: present" || echo "OVERVIEW.md: MISSING (FATAL)"
-
-for pattern in 'scopes*.csv' '*scope*.csv' '*.csv'; do
-  f=$(ls -1 $pattern 2>/dev/null | head -1 || true)
-  if [ -n "$f" ]; then SCOPE_FILE="$f"; break; fi
-done
-if [ -n "$SCOPE_FILE" ]; then echo "scope export: present ($SCOPE_FILE)"; else echo "scope export: MISSING (FATAL)"; fi
-
-for pattern in 'burp*.json' '*.burp' '*BurpConfig*.json'; do
-  f=$(ls -1 $pattern 2>/dev/null | head -1 || true)
-  if [ -n "$f" ]; then BURP_FILE="$f"; break; fi
-done
-if [ -n "$BURP_FILE" ]; then echo "burp config: present ($BURP_FILE)"; else echo "burp config: absent (WARN — degrade to CSV-only scope)"; fi
-
-# --- D-4: parse scope CSV ----------------------------------------------------
-if [ -n "$SCOPE_FILE" ]; then
-  echo
-  echo "--- D-4: scope parse ($SCOPE_FILE) ---"
-  python3 -I "$ROOT/lib/parse_scope_csv.py" "$SCOPE_FILE" 2>&1 | head -c 4000 || echo "scope parse FAILED — see error above (FATAL if allowlist ends up empty)"
-fi
-
-# --- D-5: burp scope cross-check --------------------------------------------
-if [ -n "$BURP_FILE" ]; then
-  echo
-  echo "--- D-5: burp config scope ($BURP_FILE) ---"
-  python3 -I "$ROOT/lib/parse_burp_scope.py" "$BURP_FILE" 2>&1 | head -c 2000 || echo "burp config parse FAILED — WARN, treat burp config as absent"
-fi
-
-# --- D-6: creds presence-only (NEVER contents) -------------------------------
-echo
-if [ -f creds.txt ]; then echo "D-6: creds.txt: PRESENT (contents withheld — provisional greybox, auth preflight still required)"; else echo "D-6: creds.txt: ABSENT (blackbox)"; fi
-
-# --- D-7: prior state ---------------------------------------------------------
-echo
-if [ -f .bb/state.json ]; then
-  echo "D-7: prior .bb/state.json found:"
-  cat .bb/state.json
-  echo "  -> ASK the human {resume, restart} — never silently restart"
-else
-  echo "D-7: no prior .bb/state.json — fresh run"
-fi
-
-# --- D-8: backend health --------------------------------------------------------
-echo
-echo "--- D-8: backend health ---"
-curl -s -o /dev/null -m 2 -w "caido  (127.0.0.1:4567): %{http_code}\n" http://127.0.0.1:4567 2>/dev/null || echo "caido  (127.0.0.1:4567): unreachable"
-curl -s -o /dev/null -m 2 -w "burp   (127.0.0.1:9876/mcp): %{http_code}\n" http://127.0.0.1:9876/mcp 2>/dev/null || echo "burp   (127.0.0.1:9876/mcp): unreachable"
-
-echo
-echo "--- preflight complete, program dir: $PROGRAM_DIR ---"
-`
+!`bash "${BB_PIPELINE_ROOT:-$HOME/Documents/bb-pipeline}/lib/preflight.sh" "${ARGUMENTS:-}"`
 
 ## Instructions
 

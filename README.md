@@ -5,9 +5,10 @@ VALIDATE` order, a scope gate that every automated send runs through, model
 tiers that route cheap bulk work away from the reasoning model automatically,
 and a skill library that gets picked per target instead of loaded wholesale.
 
-The orchestrator is `skills/bb-dispatch/SKILL.md`. Runtime is opencode,
-entry point is `/start` inside a program folder. See that file for the full
-pipeline contract — this README only covers getting it installed.
+The orchestrator is `skills/bb-dispatch/SKILL.md`. Runtime is T3 Code or
+opencode — both have a working `/start` inside a program folder, backed by
+the same bootstrap script. See that file for the full pipeline contract —
+this README only covers getting it installed.
 
 ## Setup
 
@@ -39,22 +40,42 @@ for d in "$BB_PIPELINE_ROOT"/skills/*/; do
 done
 ```
 
-If you're also using T3 Code / Claude Code, `bb-dispatch` is additionally
-reachable as a project skill via `.claude/skills/bb-dispatch/SKILL.md`
-(already a symlink into `skills/bb-dispatch/` in this repo — nothing to do).
+**T3 Code needs no symlinking step here.** `bb-dispatch` and `start` are the
+only two skills T3 Code needs registered as actual Skills — both are already
+symlinked into `.claude/skills/` in this repo, so they're live as soon as a
+T3 Code project's working directory is this repo or a program folder you
+opened it from. The other ~85 `hunt-*`/`bb-*` skills are read directly via
+their path under `$BB_PIPELINE_ROOT/skills/` whenever `bb-dispatch` says to
+load one — that's by design (see `skills/bb-dispatch/SKILL.md` §0), not a
+missing setup step.
 
 ### 3. Install the `/start` command
 
-opencode only reads commands from `~/.config/opencode/commands/` (plural;
-the singular `command/` is legacy and ignored):
+`/start` works the same way in **either** runtime — one bootstrap script
+(`lib/preflight.sh`), two thin entry points. Pick the one you actually hunt
+from (or set up both):
+
+**T3 Code** — nothing to install. `skills/start/SKILL.md` is already
+symlinked into `.claude/skills/start/` in this repo, so it's live the moment
+you open a T3 Code project rooted at (or with its working directory set to)
+your program folder — see `skills/bb-dispatch/SKILL.md` §0 for the required
+`OVERVIEW.md` / scope export / Burp config layout. From inside that project:
+
+```
+/start
+```
+
+(or `/start <ProgramName>` if your project's CWD isn't already the program
+folder — it resolves `$BB_PROGRAMS_ROOT/<ProgramName>`, default
+`~/BugBounty/programs/<ProgramName>`.)
+
+**opencode** — reads commands only from `~/.config/opencode/commands/`
+(plural; the singular `command/` is legacy and ignored):
 
 ```bash
 mkdir -p ~/.config/opencode/commands
 ln -sfn "$BB_PIPELINE_ROOT/commands/start.md" "$HOME/.config/opencode/commands/start.md"
 ```
-
-Usage, from inside a program folder (see `skills/bb-dispatch/SKILL.md` §0 for
-the required `OVERVIEW.md` / scope export / Burp config layout):
 
 ```bash
 cd ~/BugBounty/programs/<ProgramName>

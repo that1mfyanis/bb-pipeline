@@ -17,10 +17,15 @@ router and the contract; it does not itself send traffic — sends happen
 through Caido MCP (`mcp__caido__*`) by default, or Burp MCP where Burp
 specifically is needed.
 
-**Runtime:** opencode (TUI), entry command `/start`, this skill as the router.
-This skill is also readable directly (Read tool) from any other agent runtime
-driving the same program folder — the stage logic doesn't depend on which
-agent is executing it.
+**Runtime:** either opencode (TUI) or T3 Code — both have a working `/start`
+backed by the same bootstrap logic (`lib/preflight.sh`), this skill as the
+router either way. opencode's `/start` is `commands/start.md` (its own
+`!`shell`` injection mechanic); T3 Code's `/start` is the `start` skill
+(`skills/start/SKILL.md`, symlinked into `.claude/skills/start/`), which runs
+the identical script via an ordinary Bash tool call instead, since T3 Code
+has no shell-injection command file type. This skill itself is also readable
+directly (Read tool) from any other agent runtime driving the same program
+folder — the stage logic doesn't depend on which agent is executing it.
 
 ---
 
@@ -40,7 +45,9 @@ $BB_PIPELINE_ROOT                     # this repo — set once, see README.md Se
   lib/parse_scope_csv.py              # platform CSV export -> scope.lock
   lib/parse_burp_scope.py             # Burp config -> scope cross-check
   skills/<name>/SKILL.md              # the full skill library this pipeline draws on
-  commands/start.md                   # opencode /start command (copy/symlink target — see README)
+  lib/preflight.sh                    # shared bootstrap logic (D-1..D-8) — the actual source of truth
+  commands/start.md                   # opencode /start command — thin wrapper around lib/preflight.sh
+  skills/start/SKILL.md               # T3 Code /start — same wrapper role, via Bash tool instead
 
 ${BB_PROGRAMS_ROOT:-~/BugBounty/programs}/<ProgramName>/   # one folder per program, CWD when hunting
   OVERVIEW.md                         # pasted program policy page — REQUIRED
@@ -67,10 +74,11 @@ below says to load one, and follow it as instructions for that stage.
 
 ## 1. Bootstrap — `/start`
 
-`/start` (optionally `/start <ProgramName>`) runs the preflight defined in
-`commands/start.md` and hands control to this skill at Stage "scope lock"
-once it passes. The full decision table lives in `commands/start.md`; the
-short version:
+`/start` (optionally `/start <ProgramName>`) runs `lib/preflight.sh` — via
+opencode's `commands/start.md` or T3 Code's `skills/start/SKILL.md`,
+whichever runtime you're in — and hands control to this skill at Stage
+"scope lock" once it passes. The full decision table lives in the shared
+script; the short version:
 
 | # | Check | On failure |
 |---|---|---|
